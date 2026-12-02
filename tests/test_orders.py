@@ -52,3 +52,19 @@ def test_cannot_cancel_after_a_ticket_is_scanned(client, alice_order):
     resp = client.post(f"/orders/{alice_order['id']}/cancel", headers=ALICE)
     assert resp.status_code == 409
     assert resp.get_json() == {"error": "order has checked-in tickets"}
+
+
+def test_cannot_cancel_after_a_ticket_is_transferred(client, payments, alice_order):
+    ticket_id = alice_order["ticket_ids"][0]
+    transfer_resp = client.post(
+        f"/tickets/{ticket_id}/transfer", json={"to_email": "bob@example.com"}, headers=ALICE
+    )
+    assert transfer_resp.status_code == 200
+
+    resp = client.post(f"/orders/{alice_order['id']}/cancel", headers=ALICE)
+    assert resp.status_code == 409
+    assert resp.get_json() == {"error": "order has transferred tickets"}
+    assert payments.refunds == []
+
+    bob_ticket = next(ticket for ticket in held_tickets(client, BOB) if ticket["id"] == ticket_id)
+    assert scan(client, bob_ticket["qr_token"]).status_code == 200
